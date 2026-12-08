@@ -21,7 +21,7 @@ outputs = { devenv, ... }: devenv.lib.mkProject {
 
 ## API
 
-- `lib.mkProject { name; python ? pkgs: pkgs.python3; pythonPackages ? ps: [ ]; rPackages ? null; packages ? pkgs: [ ]; env ? { }; unfree ? [ ]; }`: `devShells.default`, plus `packages.{image,sif}` and `apps.sif` on Linux. `python` is the interpreter, as in `mkPython`, and `python = null` leaves Python out. R is included only when `rPackages` is given. `packages` and `env` go into both the shell and the image. `unfree` names the unfree packages to allow (by `lib.getName`, e.g. `[ "sratoolkit" "ncbi-vdb" ]`); Hydra doesn't build those, so they build locally.
+- `lib.mkProject { name; python ? pkgs: pkgs.python3; pythonPackages ? ps: [ ]; pythonProject ? null; rPackages ? null; packages ? pkgs: [ ]; env ? { }; unfree ? [ ]; }`: `devShells.default`, plus `packages.{image,sif}` and `apps.sif` on Linux. `python` is the interpreter, as in `mkPython`, and `python = null` leaves Python out. `pythonProject = ./.` adds the project's package (a `pyproject.toml` and `src/<package>`, with `pythonPackages` as its dependencies): editable install from `$REPO_ROOT/src` in the shell, and source-built for the container SIF image. R is included only when `rPackages` is given. `packages` and `env` go into both the shell and the image. `unfree` names the unfree packages to allow (by `lib.getName`, e.g. `[ "sratoolkit" "ncbi-vdb" ]`); Hydra doesn't build those, so they build locally.
 - `lib.mkPython pkgs { python ? pkgs.python3; extra ? ps: [ ]; jupyter ? true; }`
 - `lib.mkR pkgs { extra ? rp: [ ]; }`
 - `lib.mkShell pkgs { python ? null; R ? null; packages ? [ ]; shellHook ? ""; ... }`: any other arguments go to `pkgs.mkShell`.

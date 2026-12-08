@@ -69,6 +69,9 @@ rec {
       # the python interpreter (pkgs: pkgs.python314), or null for no python
       python ? (pkgs: pkgs.python3),
       pythonPackages ? (_: [ ]),
+      # the project's python package:
+      #   editable for the shell, and built from flake in the image
+      pythonProject ? null,
       # R packages (rp: [ ... ]); without them, no R
       rPackages ? null,
       # other packages (pkgs: [ ... ]) and environment variables, for the shell
@@ -84,15 +87,55 @@ rec {
       let
         inherit (pkgs.stdenv.hostPlatform) isLinux;
 
+        # pythonProject as a package, editable for the shell or built for the image
+        projectPackage =
+          editable: ps:
+          let
+            pyproject = lib.importTOML (pythonProject + "/pyproject.toml");
+            pname = pyproject.project.name;
+            inherit (pyproject.project) version;
+            dependencies = pythonPackages ps;
+            # "setuptools>=64" -> ps.setuptools
+            requirement =
+              r:
+              ps.${
+                lib.toLower (
+                  lib.replaceStrings [ "_" "." ] [ "-" "-" ] (lib.head (lib.match "([A-Za-z0-9_.-]+).*" r))
+                )
+              };
+          in
+          if editable then
+            ps.mkPythonEditablePackage {
+              inherit pname version dependencies;
+              root = "$REPO_ROOT/src";
+              scripts = pyproject.project.scripts or { };
+            }
+          else
+            ps.buildPythonPackage {
+              inherit pname version dependencies;
+              pyproject = true;
+              src = lib.fileset.toSource {
+                root = pythonProject;
+                fileset = lib.fileset.unions [
+                  (pythonProject + "/pyproject.toml")
+                  (pythonProject + "/src")
+                ];
+              };
+              build-system = map requirement pyproject.build-system.requires;
+              pythonImportsCheck = [ (lib.replaceStrings [ "-" ] [ "_" ] pname) ];
+            };
+
+        # the shell's env has JupyterLab and the project editable; the image's
+        # has neither JupyterLab nor a mutable project
         pythonEnv =
-          jupyter:
+          shell:
           if python == null then
             null
           else
             mkPython pkgs {
               python = python pkgs;
-              extra = pythonPackages;
-              inherit jupyter;
+              extra = ps: pythonPackages ps ++ lib.optional (pythonProject != null) (projectPackage shell ps);
+              jupyter = shell;
             };
 
         REnv = if rPackages == null then null else mkR pkgs { extra = rPackages; };

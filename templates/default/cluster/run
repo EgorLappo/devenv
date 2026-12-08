@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# run a command in the project's image, e.g. as the last line of an sbatch
-# script:   bash cluster/run python scripts/fit.py
-# the image holds the environment from flake.nix; the code is the synced checkout
+# run a command in the project SIF image
+# bash cluster/run python scripts/fit.py
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,13 +14,11 @@ if [ -z "${SIF:-}" ]; then
 	SIF="${sifs[0]}"
 fi
 
-# apptainer binds $HOME and the cwd; the shared filesystems must be asked for
 binds=(--bind "$root")
 for dir in /scratch /oak /home/groups; do
 	[ -d "$dir" ] && binds+=(--bind "$dir")
 done
 
-# --cleanenv keeps the host's environment out of the job; slurm's goes in
 for var in ${!SLURM_@}; do
 	export "APPTAINERENV_$var=${!var}"
 done
