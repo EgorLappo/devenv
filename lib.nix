@@ -136,14 +136,25 @@ rec {
               python = python pkgs;
               extra = ps: pythonPackages ps ++ lib.optional (pythonProject != null) (projectPackage shell ps);
               jupyter = shell;
+              inherit rPackages;
+              rDefaults = shell;
             };
 
-        REnv = if rPackages == null then null else mkR pkgs { extra = rPackages; };
+        # the shell's R has mkR's default packages too, the image's only rPackages
+        REnv =
+          shell:
+          if rPackages == null then
+            null
+          else
+            mkR pkgs {
+              extra = rPackages;
+              defaults = shell;
+            };
 
         container = mkContainer pkgs {
           inherit name env;
           python = pythonEnv false;
-          R = REnv;
+          R = REnv false;
           packages = packages pkgs;
         };
       in
@@ -153,7 +164,7 @@ rec {
           // {
             inherit name;
             python = pythonEnv true;
-            R = REnv;
+            R = REnv true;
             # apptainer, to try the image locally
             packages = packages pkgs ++ lib.optional isLinux pkgs.apptainer;
           }
@@ -174,13 +185,17 @@ rec {
     );
 
   # python with JupyterLab (catppuccin, jupyter-ruff), plus the project's
-  # packages. jupyter = false leaves JupyterLab out, as for the image.
+  # packages. jupyter = false leaves JupyterLab out, as for the image. with
+  # rPackages (rp: [ ... ], as mkR's extra), rpy2 loads mkR's packages, the
+  # defaults among them unless rDefaults = false
   mkPython =
     pkgs:
     {
       python ? pkgs.python3,
       extra ? (_: [ ]),
       jupyter ? true,
+      rPackages ? null,
+      rDefaults ? true,
     }:
     assert lib.assertMsg (
       python.pkgs ? catppuccin-jupyterlab
@@ -199,6 +214,14 @@ rec {
           };
       in
       [ ps.ipython ]
+      ++ lib.optional (rPackages != null) (
+        mkRpy2 ps (
+          rPackageList pkgs {
+            extra = rPackages;
+            defaults = rDefaults;
+          }
+        )
+      )
       ++ lib.optionals jupyter [
         ps.jupyter
         ps.catppuccin-jupyterlab
@@ -208,14 +231,19 @@ rec {
       ++ extra ps'
     );
 
-  mkR =
+  # the R packages of mkR and of rpy2 in mkPython: `extra`, plus a default set
+  # for interactive work unless defaults = false (listing a default in `extra`
+  # puts it in the image too)
+  rPackageList =
     pkgs:
     {
-      extra ? (_: [ ]),
+      extra,
+      defaults ? true,
     }:
-    pkgs.rWrapper.override {
-      packages =
-        (with pkgs.rPackages; [
+    lib.unique (
+      lib.optionals defaults (
+        with pkgs.rPackages;
+        [
           tidyverse
           broom
           scales
@@ -223,8 +251,32 @@ rec {
           cowplot
           rmarkdown
           knitr
-        ])
-        ++ extra pkgs.rPackages;
+        ]
+      )
+      ++ extra pkgs.rPackages
+    );
+
+  mkR =
+    pkgs:
+    {
+      extra ? (_: [ ]),
+      defaults ? true,
+    }:
+    pkgs.rWrapper.override { packages = rPackageList pkgs { inherit extra defaults; }; };
+
+  # rpy2 that loads the given R packages: nixpkgs' rpy2-rinterface bakes
+  # R_LIBS_SITE in at build time, from the R packages among its build inputs,
+  # so rpy2-robjects and rpy2 need that rinterface too
+  mkRpy2 =
+    ps: rPackages:
+    let
+      rinterface = ps.rpy2-rinterface.overridePythonAttrs (old: {
+        buildInputs = old.buildInputs ++ rPackages;
+      });
+    in
+    ps.rpy2.override {
+      rpy2-rinterface = rinterface;
+      rpy2-robjects = ps.rpy2-robjects.override { rpy2-rinterface = rinterface; };
     };
 
   # pkgs.mkShell with the usual setup. `python` and `R` are envs from mkPython
