@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run a command in the project SIF image
+# run a command in the project SIF image:
 # bash cluster/run python scripts/fit.py
 set -euo pipefail
 
