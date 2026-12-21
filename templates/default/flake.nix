@@ -10,7 +10,6 @@
     devenv.lib.mkProject {
       name = "my-project";
 
-      # python = pkgs: pkgs.python314;
       pythonPackages =
         ps: with ps; [
           numpy

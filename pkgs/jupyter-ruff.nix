@@ -1,6 +1,3 @@
-# formats notebook cells with ruff. a prebuilt labextension that runs its own
-# ruff (0.14, compiled to WebAssembly) in the browser, not the shell's ruff.
-# settings: format-on-save, format-on-run (both off by default), sort-imports
 {
   buildPythonPackage,
   fetchurl,

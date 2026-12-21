@@ -1,8 +1,3 @@
-# polars from the upstream wheels, swapped into the envs by lib.mkPython.
-#
-# nixpkgs builds polars from source with RUSTC_BOOTSTRAP and its own rustc, and
-# that build reduces Float64 max/min over the first 8 elements only:
-# pl.Series(np.arange(40.0)).max() == 7.0. The upstream wheels are right.
 {
   buildPythonPackage,
   fetchurl,
@@ -38,7 +33,7 @@ buildPythonPackage {
   dependencies = [ polars-runtime-32 ];
   pythonImportsCheck = [ "polars" ];
 
-  # the bug above
+  # check for simd max miscompilation
   postInstallCheck = ''
     PYTHONPATH="$out/${python.sitePackages}:$PYTHONPATH" ${python.interpreter} -c '
     import polars as pl

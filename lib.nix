@@ -1,6 +1,3 @@
-# helpers for project flakes.
-#
-# the mk* functions take the project's `pkgs` first, which needs overlays.default (pkgsFor and eachSystem apply it)
 {
   nixpkgs,
   overlay,
@@ -10,7 +7,6 @@
 let
   inherit (nixpkgs) lib;
 
-  # nixpkgs with overlays.default
   importPkgs =
     {
       system,
@@ -29,7 +25,6 @@ in
 rec {
   inherit systems;
 
-  # nixpkgs with overlays.default
   pkgsFor =
     system:
     pkgsBySystem.${system} or (import nixpkgs {
@@ -37,8 +32,7 @@ rec {
       overlays = [ overlay ];
     });
 
-  # flake-utils' eachSystem, except that `f` gets nixpkgs with overlays.default
-  # instead of the system name:
+  # flake-utils' eachSystem, except that `f` gets nixpkgs with overlays.default:
   #   outputs = { devenv, ... }: devenv.lib.eachSystem (pkgs: { devShells.default = ...; });
   eachSystem = eachSystemWith { };
 
@@ -60,26 +54,16 @@ rec {
       lib.mapAttrs (_: outputs: outputs.${output}) (lib.filterAttrs (_: o: o ? ${output}) perSystem)
     );
 
-  # the outputs of a simple analysis project, from its package lists: the dev
-  # shell, and on linux the same environment without JupyterLab as an image for
-  # the cluster (packages.image, packages.sif, and apps.sif: nix run .#sif)
   mkProject =
     {
       name,
-      # the python interpreter (pkgs: pkgs.python314), or null for no python
       python ? (pkgs: pkgs.python3),
       pythonPackages ? (_: [ ]),
-      # the project's python package:
-      #   editable for the shell, and built from flake in the image
       pythonProject ? null,
-      # R packages (rp: [ ... ]); without them, no R
       rPackages ? null,
-      # other packages (pkgs: [ ... ]) and environment variables, for the shell
-      # and the image alike
       packages ? (_: [ ]),
       env ? { },
-      # unfree packages to allow, by name: [ "sratoolkit" ]. hydra does not
-      # build unfree packages, so these build locally
+      # unfree package allowlist by name
       unfree ? [ ],
     }:
     eachSystemWith { inherit unfree; } (
@@ -87,7 +71,6 @@ rec {
       let
         inherit (pkgs.stdenv.hostPlatform) isLinux;
 
-        # pythonProject as a package, editable for the shell or built for the image
         projectPackage =
           editable: ps:
           let
@@ -125,8 +108,6 @@ rec {
               pythonImportsCheck = [ (lib.replaceStrings [ "-" ] [ "_" ] pname) ];
             };
 
-        # the shell's env has JupyterLab and the project editable; the image's
-        # has neither JupyterLab nor a mutable project
         pythonEnv =
           shell:
           if python == null then
@@ -140,7 +121,6 @@ rec {
               rDefaults = shell;
             };
 
-        # the shell's R has mkR's default packages too, the image's only rPackages
         REnv =
           shell:
           if rPackages == null then
@@ -165,13 +145,10 @@ rec {
             inherit name;
             python = pythonEnv true;
             R = REnv true;
-            # apptainer, to try the image locally
             packages = packages pkgs ++ lib.optional isLinux pkgs.apptainer;
           }
         );
 
-        # empty off linux; static names keep `nix develop` from evaluating
-        # nixpkgs for every system
         packages = lib.optionalAttrs isLinux { inherit (container) image sif; };
 
         apps = lib.optionalAttrs isLinux {
@@ -184,10 +161,6 @@ rec {
       }
     );
 
-  # python with JupyterLab (catppuccin, jupyter-ruff), plus the project's
-  # packages. jupyter = false leaves JupyterLab out, as for the image. with
-  # rPackages (rp: [ ... ], as mkR's extra), rpy2 loads mkR's packages, the
-  # defaults among them unless rDefaults = false
   mkPython =
     pkgs:
     {
@@ -231,9 +204,8 @@ rec {
       ++ extra ps'
     );
 
-  # the R packages of mkR and of rpy2 in mkPython: `extra`, plus a default set
-  # for interactive work unless defaults = false (listing a default in `extra`
-  # puts it in the image too)
+  # the R packages of mkR and of rpy2 in mkPython:
+  # `extra` plus a default set for interactive work unless defaults = false
   rPackageList =
     pkgs:
     {
@@ -264,9 +236,6 @@ rec {
     }:
     pkgs.rWrapper.override { packages = rPackageList pkgs { inherit extra defaults; }; };
 
-  # rpy2 that loads the given R packages: nixpkgs' rpy2-rinterface bakes
-  # R_LIBS_SITE in at build time, from the R packages among its build inputs,
-  # so rpy2-robjects and rpy2 need that rinterface too
   mkRpy2 =
     ps: rPackages:
     let
@@ -279,8 +248,6 @@ rec {
       rpy2-robjects = ps.rpy2-robjects.override { rpy2-rinterface = rinterface; };
     };
 
-  # pkgs.mkShell with the usual setup. `python` and `R` are envs from mkPython
-  # and mkR (either can be left out); all other arguments go to pkgs.mkShell
   mkShell =
     pkgs:
     {
@@ -325,11 +292,9 @@ rec {
       }
     );
 
-  # an environment as an image for the cluster: `image` is a docker archive and
-  # `sif` a script that converts it to <name>.sif. apptainer needs user
-  # namespaces, which the nix sandbox does not have, so that step is a script
-  # rather than a derivation. the image holds the environment only: jobs run
-  # the synced code with it
+  # an environment as a SIF image:
+  #   `image` is a docker archive, and
+  #   `sif` a script that converts it to <name>.sif.
   mkContainer =
     pkgs:
     {
@@ -371,19 +336,13 @@ rec {
         contents = [
           root
           pkgs.dockerTools.fakeNss
-          # /etc/ssl/certs: apptainer brings no certificates from the host, and
-          # without them https from a job (curl, git, pip, python's ssl) cannot
-          # verify. root links no /etc, so they come in here
           pkgs.dockerTools.caCertificates
         ];
-        # apptainer unpacks it right away
         compressor = "none";
         config.Env = lib.mapAttrsToList (n: v: "${n}=${toString v}") (
           {
             PATH = "/bin";
             LC_ALL = "C.UTF-8";
-            # apptainer binds the host's /etc/localtime as a file, and without
-            # TZ, R warns on every run that it is not a symlink
             TZ = "UTC";
             PYTHONDONTWRITEBYTECODE = 1;
             PYTHONUNBUFFERED = 1;

@@ -1,16 +1,6 @@
-# push code and the image to sherlock, pull results back
-#
-#   just              list recipes
-#   just up           build the image, then push code and image
-#   just sync         code only: jobs run the synced code and the image holds
-#                     only the environment, so only a flake change needs `just up`
-#   just sync --dry   preview what sync would change
-#
-# then on sherlock, in the synced checkout: sbatch cluster/example.sbatch
-
 project := "my-project"
 remote := "sdtn"
-# literal because the dtn's restricted shell rejects $
+
 dest := "/home/groups/noahr/egor" / project
 
 default:
